@@ -1,4 +1,3 @@
-# dashboard.py
 import glob
 import os
 import re
@@ -13,7 +12,7 @@ from utils.path import (
     FPS_SUMMARY, QUALITY, PERFORMANCE,
 )
 
-st.set_page_config(page_title="Benchmark Dashboard", layout="wide")
+st.set_page_config(page_title="Skripsi Dashboard", layout="wide")
 
 st.markdown("""
 <style>
@@ -33,7 +32,7 @@ PLOT_CFG = {"displaylogo": False, "modeBarButtonsToRemove": ["lasso2d", "select2
 GRID = "rgba(128,128,128,.18)"
 
 
-# ---------------------------------------------------------------- helpers
+# helpers
 def latest_csv(pattern) -> str:
     files = glob.glob(str(pattern))
     if not files:
@@ -68,7 +67,7 @@ def style(fig, x=None, y=None, height=380, legend_right=False):
     return fig
 
 
-# ---------------------------------------------------------------- FPS plots
+# FPS plots
 FPS_SOURCES = {
     "No tamper detection": FPS_NO_TAMPER_DETECTION,
     "Animation": FPS_ANIMATION,
@@ -173,7 +172,7 @@ def fps_summary_fig(df: pd.DataFrame):
     return style(fig, "FPS (higher is better)", None, height=340), g
 
 
-# ---------------------------------------------------------------- quality plots
+# quality plots
 def quality_figs(df: pd.DataFrame) -> dict:
     psnr, ssim = df["PSNR (dB)"], df["SSIM"]
     figs = {}
@@ -199,9 +198,9 @@ def quality_figs(df: pd.DataFrame) -> dict:
     return figs
 
 
-# ---------------------------------------------------------------- accuracy plots
+# accuracy plots
 def confusion_fig(tp, fp, tn, fn):
-    cm = np.array([[tn, fp], [fn, tp]])
+    cm = np.array([[tn, fp], [fn, tp]]).astype(int)
     text = [[f"<b>{v}</b><br>{v / cm.sum():.0%}" for v in row] for row in cm]
 
     fig = go.Figure(go.Heatmap(
@@ -214,24 +213,51 @@ def confusion_fig(tp, fp, tn, fn):
     return style(fig, "Verified", "Actual", height=380)
 
 
-# ---------------------------------------------------------------- UI
-st.title("Skripsi Data Visualization")
+def clf_metrics(tp, fp, tn, fn) -> dict:
+    total = tp + fp + tn + fn
+    accuracy = (tp + tn) / total if total else float("nan")
+    precision = tp / (tp + fp) if (tp + fp) else float("nan")
+    recall = tp / (tp + fn) if (tp + fn) else float("nan")
+    f1 = (2 * precision * recall / (precision + recall)
+          if precision == precision and recall == recall and (precision + recall)
+          else float("nan"))
+    return dict(total=total, accuracy=accuracy, precision=precision, recall=recall, f1=f1)
+
+
+def scenario_metrics_fig(m: pd.DataFrame):
+    fig = go.Figure()
+    colors = {"accuracy": "#3b82f6", "precision": "#16a34a",
+              "recall": "#f97316", "f1": "#8b5cf6"}
+    for col, color in colors.items():
+        fig.add_trace(go.Bar(x=m.index, y=m[col], name=col.capitalize(),
+                             marker_color=color,
+                             text=m[col].map(lambda v: f"{v:.0%}"),
+                             textposition="outside"))
+    fig.update_layout(barmode="group")
+    fig.update_yaxes(range=[0, 1.1], tickformat=".0%")
+    return style(fig, "Scenario", "Score", height=380)
+
+
+# UI
+st.title("Dash's Skripsi Data Visualization")
 tab_perf, tab_quality, tab_acc = st.tabs(["Performance", "Quality", "Accuracy"])
 
-# ---------------------------------------------------------------- Performance
+# Performance
 with tab_perf:
-    # ---- overview
+    # overview
     with st.container(border=True):
         st.subheader("Benchmark summary")
         try:
             path, df_sum = read_latest(FPS_SUMMARY)
             fig, g = fps_summary_fig(df_sum)
+            BASELINE = "no_tamper_detection"
 
-            best = g["avg_fps"].idxmax()
+            schemes = g.drop(index=BASELINE, errors="ignore")
+            best = schemes["avg_fps"].idxmax()
             k1, k2, k3 = st.columns(3)
             k1.metric("Fastest Scheme", best)
-            k2.metric("Best average FPS", f"{g['avg_fps'].max():.1f}")
-            k3.metric("Best 1% low FPS", f"{g['low_1pct'].max():.1f}")
+            k2.metric("Best average FPS", f"{schemes['avg_fps'].max():.1f}")
+            k3.metric("Best 1% low FPS", f"{schemes['low_1pct'].max():.1f}")
 
             c1, c2 = st.columns([3, 2])
             c1.plotly_chart(fig, width="stretch", config=PLOT_CFG)
@@ -246,7 +272,7 @@ with tab_perf:
         except FileNotFoundError as e:
             st.warning(str(e))
 
-    # ---- explorer
+    # explorer
     with st.container(border=True):
         st.subheader("Run explorer")
         c1, c2 = st.columns([2, 1])
@@ -305,7 +331,7 @@ with tab_perf:
             m3.metric("Frames", f"{len(df_run):,}")
             st.plotly_chart(fig_one, width="stretch", config=PLOT_CFG)
 
-# ---------------------------------------------------------------- Quality
+# Quality
 with tab_quality:
     try:
         path, df_q = read_latest(QUALITY)
@@ -335,33 +361,56 @@ with tab_quality:
     except FileNotFoundError as e:
         st.warning(str(e))
 
-# ---------------------------------------------------------------- Accuracy
+# Accuracy
 with tab_acc:
     try:
         path, df_p = read_latest(PERFORMANCE)
-        tp, fp, tn, fn = df_p.loc[0, ["tp", "fp", "tn", "fn"]]
 
-        total = tp + fp + tn + fn
-        accuracy = (tp + tn) / total if total else float("nan")
-        precision = tp / (tp + fp) if (tp + fp) else float("nan")
-        recall = tp / (tp + fn) if (tp + fn) else float("nan")
-        f1 = (2 * precision * recall / (precision + recall)
-              if precision == precision and recall == recall and (precision + recall)
-              else float("nan"))
+        counts = (df_p.groupby("scenario", sort=False)[["tp", "fp", "tn", "fn"]]
+                  .sum().astype(int))
+        metrics = pd.DataFrame(
+            {s: clf_metrics(*row) for s, row in counts[["tp", "fp", "tn", "fn"]].iterrows()}
+        ).T
+        overview = counts.join(metrics)
 
-        left, right = st.columns([1, 1])
-        with left:
-            a, b = st.columns(2)
-            a.metric("Accuracy", pct(accuracy))
-            b.metric("F1", pct(f1))
-            c, d = st.columns(2)
-            c.metric("Precision", pct(precision), help="TP / (TP + FP)")
-            d.metric("Recall", pct(recall), help="TP / (TP + FN)")
-            st.caption(f"{int(total)} samples: TP {int(tp)} · FP {int(fp)} · "
-                       f"TN {int(tn)} · FN {int(fn)}")
-        with right:
-            with st.container(border=True):
-                st.plotly_chart(confusion_fig(tp, fp, tn, fn),
-                                width="stretch", config=PLOT_CFG)
+        with st.container(border=True):
+            st.subheader("Scenario comparison")
+            c1, c2 = st.columns([3, 2])
+            c1.plotly_chart(scenario_metrics_fig(metrics),
+                            width="stretch", config=PLOT_CFG)
+            c2.dataframe(
+                overview[["tp", "fp", "tn", "fn", "accuracy", "precision", "recall", "f1"]],
+                width="stretch",
+                column_config={
+                    k: st.column_config.NumberColumn(k.capitalize(), format="percent")
+                    for k in ["accuracy", "precision", "recall", "f1"]
+                },
+            )
+
+        with st.container(border=True):
+            st.subheader("Scenario detail")
+            ALL = "All scenarios (combined)"
+            choice = st.selectbox("Scenario", [ALL, *counts.index], key="acc_scenario")
+
+            if choice == ALL:
+                tp, fp, tn, fn = counts[["tp", "fp", "tn", "fn"]].sum()
+            else:
+                tp, fp, tn, fn = counts.loc[choice, ["tp", "fp", "tn", "fn"]]
+            m = clf_metrics(tp, fp, tn, fn)
+
+            left, right = st.columns([1, 1])
+            with left:
+                a, b = st.columns(2)
+                a.metric("Accuracy", pct(m["accuracy"]))
+                b.metric("F1", pct(m["f1"]))
+                c, d = st.columns(2)
+                c.metric("Precision", pct(m["precision"]), help="TP / (TP + FP)")
+                d.metric("Recall", pct(m["recall"]), help="TP / (TP + FN)")
+                st.caption(f"{int(m['total'])} samples: TP {int(tp)} · FP {int(fp)} · "
+                           f"TN {int(tn)} · FN {int(fn)}")
+            with right:
+                with st.container(border=True):
+                    st.plotly_chart(confusion_fig(tp, fp, tn, fn),
+                                    width="stretch", config=PLOT_CFG)
     except FileNotFoundError as e:
         st.warning(str(e))
