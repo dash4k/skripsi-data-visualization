@@ -1,4 +1,4 @@
-scenario,tp,fp,tn,fn
-PROCESS,479,14,494,13
-ANIMATION_CHANGED,191,211,307,291
-FRAME_CHANGED,485,35,449,31
+scheme,tp,fp,tn,fn
+on_process,479,14,494,13
+on_animation_changed,191,211,307,291
+on_frame_changed,485,35,449,31
