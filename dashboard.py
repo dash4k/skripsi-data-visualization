@@ -224,7 +224,7 @@ def clf_metrics(tp, fp, tn, fn) -> dict:
     return dict(total=total, accuracy=accuracy, precision=precision, recall=recall, f1=f1)
 
 
-def scenario_metrics_fig(m: pd.DataFrame):
+def scheme_metrics_fig(m: pd.DataFrame):
     fig = go.Figure()
     colors = {"accuracy": "#3b82f6", "precision": "#16a34a",
               "recall": "#f97316", "f1": "#8b5cf6"}
@@ -235,12 +235,12 @@ def scenario_metrics_fig(m: pd.DataFrame):
                              textposition="outside"))
     fig.update_layout(barmode="group")
     fig.update_yaxes(range=[0, 1.1], tickformat=".0%")
-    return style(fig, "Scenario", "Score", height=380)
+    return style(fig, "Scheme", "Score", height=380)
 
 
 # UI
 st.title("Dash's Skripsi Data Visualization")
-tab_perf, tab_quality, tab_acc = st.tabs(["Performance", "Quality", "Accuracy"])
+tab_quality, tab_acc, tab_perf = st.tabs(["Quality", "Accuracy", "Performance"])
 
 # Performance
 with tab_perf:
@@ -366,7 +366,7 @@ with tab_acc:
     try:
         path, df_p = read_latest(PERFORMANCE)
 
-        counts = (df_p.groupby("scenario", sort=False)[["tp", "fp", "tn", "fn"]]
+        counts = (df_p.groupby("scheme", sort=False)[["tp", "fp", "tn", "fn"]]
                   .sum().astype(int))
         metrics = pd.DataFrame(
             {s: clf_metrics(*row) for s, row in counts[["tp", "fp", "tn", "fn"]].iterrows()}
@@ -374,9 +374,9 @@ with tab_acc:
         overview = counts.join(metrics)
 
         with st.container(border=True):
-            st.subheader("Scenario comparison")
+            st.subheader("Scheme comparison")
             c1, c2 = st.columns([3, 2])
-            c1.plotly_chart(scenario_metrics_fig(metrics),
+            c1.plotly_chart(scheme_metrics_fig(metrics),
                             width="stretch", config=PLOT_CFG)
             c2.dataframe(
                 overview[["tp", "fp", "tn", "fn", "accuracy", "precision", "recall", "f1"]],
@@ -388,9 +388,9 @@ with tab_acc:
             )
 
         with st.container(border=True):
-            st.subheader("Scenario detail")
-            ALL = "All scenarios (combined)"
-            choice = st.selectbox("Scenario", [ALL, *counts.index], key="acc_scenario")
+            st.subheader("Scheme detail")
+            ALL = "All schemes (combined)"
+            choice = st.selectbox("Scheme", [ALL, *counts.index], key="acc_scheme")
 
             if choice == ALL:
                 tp, fp, tn, fn = counts[["tp", "fp", "tn", "fn"]].sum()
