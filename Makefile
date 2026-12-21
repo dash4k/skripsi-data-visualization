@@ -7,7 +7,7 @@ SHELL := bash
 		clean \
 		dashboard
 
-all: fps quality
+all: fps quality performance
 
 fps: fps-no-tamper-detection fps-animation fps-frame fps-process fps-summary
 
@@ -33,7 +33,7 @@ performance:
 	py -m performance.plot
 
 clean:
-	rm -f fps/outputs/*.png quality/outputs/*.png
+	rm -f fps/outputs/*.png quality/outputs/*.png performance/outputs/*.png
 
 dashboard:
 	streamlit run dashboard.py
